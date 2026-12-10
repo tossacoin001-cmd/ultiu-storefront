@@ -62,12 +62,21 @@ export async function placeOrder() {
   const cart = await retrieveCart();
   if (!cart) return { error: "Cart not found" };
 
-  const result = await sdk.store.cart.complete(cart.id);
-
-  if (result.type === "order") {
-    revalidatePath("/", "layout");
-    redirect(`/order/${result.order.id}`);
+  let orderId: string;
+  try {
+    const result = await sdk.store.cart.complete(cart.id);
+    if (result.type !== "order") {
+      return { error: result.error?.message ?? "Something went wrong placing the order." };
+    }
+    orderId = result.order.id;
+  } catch {
+    return {
+      error:
+        "We couldn't confirm your order. Your card may have been authorised, so please don't pay again: contact us and we'll sort it out.",
+    };
   }
 
-  return { error: result.error?.message ?? "Something went wrong placing the order." };
+  // redirect() works by throwing, so it stays outside the try above.
+  revalidatePath("/", "layout");
+  redirect(`/order/${orderId}`);
 }

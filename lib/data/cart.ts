@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { sdk } from "@/lib/medusa";
 import { getRegion } from "@/lib/data/regions";
+import { parseQuantity } from "@/lib/quantity";
 
 const CART_COOKIE = "ultiu_cart_id";
 
@@ -40,31 +41,55 @@ async function getOrCreateCart() {
   return cart;
 }
 
-export async function addToCart(formData: FormData) {
-  const variantId = formData.get("variant_id") as string;
-  const quantity = Number(formData.get("quantity") ?? 1);
-  if (!variantId) throw new Error("Missing variant_id");
+export type AddToCartState = { error: string | null; added: boolean };
 
-  const cart = await getOrCreateCart();
-  await sdk.store.cart.createLineItem(cart.id, {
-    variant_id: variantId,
-    quantity,
-  });
+export async function addToCart(
+  _prevState: AddToCartState,
+  formData: FormData
+): Promise<AddToCartState> {
+  const variantId = formData.get("variant_id") as string;
+  const quantity = parseQuantity(formData.get("quantity") ?? "1") || 1;
+  if (!variantId) return { error: "Choose your options first.", added: false };
+
+  try {
+    const cart = await getOrCreateCart();
+    await sdk.store.cart.createLineItem(cart.id, {
+      variant_id: variantId,
+      quantity,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message.toLowerCase() : "";
+    return {
+      error:
+        message.includes("inventory") || message.includes("stock")
+          ? "Sorry, that option is out of stock."
+          : "Couldn't add this to your cart. Please try again.",
+      added: false,
+    };
+  }
 
   revalidatePath("/", "layout");
+  return { error: null, added: true };
 }
 
 export async function updateLineItem(formData: FormData) {
   const lineId = formData.get("line_id") as string;
-  const quantity = Number(formData.get("quantity"));
+  // An empty or non-numeric box is ignored: reading it as 0 would delete
+  // the line. 0 typed on purpose still removes it.
+  const quantity = parseQuantity(formData.get("quantity"));
+  if (!lineId || quantity === null) return;
 
   const cart = await retrieveCart();
   if (!cart) return;
 
-  if (quantity < 1) {
-    await sdk.store.cart.deleteLineItem(cart.id, lineId);
-  } else {
-    await sdk.store.cart.updateLineItem(cart.id, lineId, { quantity });
+  try {
+    if (quantity < 1) {
+      await sdk.store.cart.deleteLineItem(cart.id, lineId);
+    } else {
+      await sdk.store.cart.updateLineItem(cart.id, lineId, { quantity });
+    }
+  } catch {
+    // e.g. not enough stock: the re-rendered cart shows the real quantity.
   }
 
   revalidatePath("/", "layout");
@@ -73,8 +98,12 @@ export async function updateLineItem(formData: FormData) {
 export async function removeLineItem(formData: FormData) {
   const lineId = formData.get("line_id") as string;
   const cart = await retrieveCart();
-  if (!cart) return;
+  if (!cart || !lineId) return;
 
-  await sdk.store.cart.deleteLineItem(cart.id, lineId);
+  try {
+    await sdk.store.cart.deleteLineItem(cart.id, lineId);
+  } catch {
+    // Already gone or backend hiccup: the re-rendered cart shows the truth.
+  }
   revalidatePath("/", "layout");
 }
