@@ -1,98 +1,125 @@
 "use client";
 
-import { forwardRef, useRef } from "react";
+import { forwardRef, useId, useRef } from "react";
 import type { PaddleSelections } from "@/lib/customizer-config";
+import { buildPaddleGeometry } from "@/lib/paddle-geometry";
 
 /**
- * Realistic layered paddle render (docs/06-customizer-spec.md, "The live
- * preview"). One silhouette for the edge guard, an inset face, a wrapped
- * grip, and gloss/vignette layers drawn OVER the graphic and text so custom
- * designs read as printed under the paddle's finish rather than pasted on
- * top. The face path doubles as a clip: graphics/text can be dragged,
- * zoomed, and rotated, and anything outside the face is cropped away.
+ * Product-render paddle preview (docs/06-customizer-spec.md, "The live
+ * preview"). Built to read as a photographed paddle, not an illustration.
+ *
+ *  - Shape and proportions come ONLY from lib/paddle-geometry.ts (a 16.25" x
+ *    7.75" hybrid, 5.25" handle, 4.25" grip), which is tested against
+ *    published dimensions of real paddles. Never hand-draw outline paths here.
+ *  - A slab, not a sticker: a side wall offset behind the blade, a soft
+ *    ambient shadow plus a tight contact shadow.
+ *  - Surface stack, bottom to top: face color → print (graphic, text,
+ *    brand mark) → carbon twill + grit texture → clear-coat light falloff →
+ *    edge occlusion → thin rubber edge guard. Texture and light sit OVER the
+ *    print so custom designs look printed under the finish.
+ *  - Overgrip wrap: overlapping spiral bands on a shaded cylinder, finishing
+ *    tape, flared butt cap.
+ *
+ * The face path doubles as a clip: graphics/text can be dragged, zoomed and
+ * rotated, and anything outside the face is cropped away.
  */
 
-// Blade silhouette: elongated rounded-rectangle face (real paddle
-// proportions, ~8x11 face) with a flat-ish top, near-straight sides, and
-// shoulders flaring concavely into the throat.
-const BLADE_OUTER =
-  "M95 18 L205 18 C240 18 268 40 268 88 L268 210 C268 252 250 280 214 300 C192 312 180 322 176 342 L124 342 C120 322 108 312 86 300 C50 280 32 252 32 210 L32 88 C32 40 60 18 95 18 Z";
-// Face inset ~12 units inside the edge guard.
-const FACE_INNER =
-  "M97 30 L203 30 C231 30 256 49 256 90 L256 208 C256 246 240 271 206 290 C188 300 177 312 173 330 L127 330 C123 312 112 300 94 290 C60 271 44 246 44 208 L44 90 C44 49 69 30 97 30 Z";
+const geo = buildPaddleGeometry();
+const S = geo.unitsPerInch;
+const VB = geo.viewBox;
+const { face, grip, tape, cap, print } = geo;
 
-// Face-center in viewBox coordinates; graphic transforms pivot around this.
-const FACE_CX = 150;
-const FACE_CY = 170;
+/** Library art is authored for a face half-width of 98 units. */
+const ART_SCALE = face.right / 98;
 
+/**
+ * Library graphics, drawn at face scale and meant to bleed off the edges
+ * the way real paddle prints do. Coordinates are relative to face centre
+ * at ART_SCALE 1: the face spans roughly x ±98, y -150…+150.
+ */
 function LibraryGraphic({ id, color }: { id: string; color: string }) {
   if (id === "bolt") {
     return (
-      <g transform="translate(-72 -72) scale(6)">
-        <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill={color} />
+      <g fill={color}>
+        <path d="M-140 70 L44 -170 L14 -36 L140 -104 L-44 150 L-12 8 Z" opacity={0.92} />
+        <path
+          d="M-140 70 L44 -170 L14 -36 L140 -104 L-44 150 L-12 8 Z"
+          transform="translate(14 -6)"
+          fill="none"
+          stroke={color}
+          strokeWidth={1.5}
+          opacity={0.45}
+        />
       </g>
     );
   }
   if (id === "chevron") {
-    return <path d="M-28 -33 L34 0 L-28 33 Z" fill={color} />;
+    return (
+      <g fill={color}>
+        {[0, 1, 2, 3].map((i) => {
+          const y = 150 - i * 52;
+          return (
+            <path
+              key={i}
+              d={`M-130 ${y} L0 ${y - 74} L130 ${y} L130 ${y + 24} L0 ${y - 50} L-130 ${y + 24} Z`}
+              opacity={1 - i * 0.24}
+            />
+          );
+        })}
+      </g>
+    );
   }
   if (id === "wave") {
     return (
-      <path
-        d="M-48 6 C-40 -14 -28 -14 -20 6 C-12 26 0 26 8 6 C16 -14 28 -14 36 6"
-        fill="none"
-        stroke={color}
-        strokeWidth={8}
-        strokeLinecap="round"
-      />
+      <g fill="none" stroke={color} strokeLinecap="round">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+          const y = -150 + i * 40;
+          const a = 18 + (i % 3) * 6;
+          return (
+            <path
+              key={i}
+              d={`M-140 ${y} C-90 ${y - a} -50 ${y + a} 0 ${y} C50 ${y - a} 90 ${y + a} 140 ${y}`}
+              strokeWidth={i % 2 ? 2 : 4}
+              opacity={i % 2 ? 0.55 : 0.9}
+            />
+          );
+        })}
+      </g>
     );
   }
   return null;
 }
 
-// Real logo.png is 201x155; keep that aspect ratio at watermark size.
-const BRAND_MARK_W = 42;
-const BRAND_MARK_H = BRAND_MARK_W * (155 / 201);
-
-/**
- * The fixed ULTIU brand mark. Every customized paddle carries this,
- * regardless of the customer's own graphic/text choices — reference:
- * physical paddle samples show it small, centered, sitting below the main
- * design. This is the actual logo asset (public/logo.png), not a redrawn
- * approximation — solid black artwork, inverted to white when it needs to
- * sit on a dark face color.
- */
-function BrandMark({ needsInvert }: { needsInvert: boolean }) {
-  return (
-    <image
-      href="/logo.png"
-      x={FACE_CX - BRAND_MARK_W / 2}
-      y={300 - BRAND_MARK_H / 2}
-      width={BRAND_MARK_W}
-      height={BRAND_MARK_H}
-      preserveAspectRatio="xMidYMid meet"
-      filter={needsInvert ? "url(#invertMark)" : undefined}
-    />
-  );
+function luminance(hex: string) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 }
 
 /** Picks a legible mark color for a given face fill. */
 function contrastColor(hex: string) {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.6 ? "#0D0F0E" : "#FFFFFF";
+  return luminance(hex) > 0.6 ? "#0D0F0E" : "#FFFFFF";
+}
+
+/**
+ * Library graphics take the edge color when it reads against the face (a
+ * coordinated two-tone paddle), else fall back to black or white.
+ */
+function graphicColor(faceHex: string, edgeHex: string) {
+  return Math.abs(luminance(faceHex) - luminance(edgeHex)) > 0.3 ? edgeHex : contrastColor(faceHex);
 }
 
 type PaddlePreviewProps = {
   selections: PaddleSelections;
   /** Called with viewBox-space deltas while the user drags the graphic. */
   onGraphicMove?: (dx: number, dy: number) => void;
+  /** Optional CSS max-height so the render fits the viewport (e.g. "calc(100svh - 15rem)"). */
+  fitHeight?: string;
 };
 
 export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
-  function PaddlePreview({ selections, onGraphicMove }, ref) {
+  function PaddlePreview({ selections, onGraphicMove, fitHeight }, ref) {
     const {
       edgeColor,
       faceColor,
@@ -104,8 +131,14 @@ export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
       textColor,
     } = selections;
     const markColor = contrastColor(faceColor);
+    const artColor = graphicColor(faceColor, edgeColor);
     const hasGraphic = Boolean(uploadedGraphicUrl) || graphicId !== "none";
     const interactive = hasGraphic && Boolean(onGraphicMove);
+
+    // Unique, url()-safe ids so two previews on one page never share defs.
+    const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+    const id = (name: string) => `${name}-${uid}`;
+    const url = (name: string) => `url(#${id(name)})`;
 
     const svgRef = useRef<SVGSVGElement>(null);
     const drag = useRef<{ pointerId: number; x: number; y: number } | null>(null);
@@ -120,7 +153,9 @@ export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
       const d = drag.current;
       if (!d || d.pointerId !== e.pointerId || !svgRef.current) return;
       const rect = svgRef.current.getBoundingClientRect();
-      const scale = 300 / rect.width; // client px -> viewBox units
+      // client px -> viewBox units; the larger ratio wins when the render
+      // is height-capped and letterboxed (preserveAspectRatio "meet").
+      const scale = Math.max(VB.w / rect.width, VB.h / rect.height);
       onGraphicMove?.((e.clientX - d.x) * scale, (e.clientY - d.y) * scale);
       d.x = e.clientX;
       d.y = e.clientY;
@@ -130,12 +165,21 @@ export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
       drag.current = null;
     }
 
+    // Surface layers cover the face's bounding box; the blade clip trims them.
+    const faceBox = { x: face.left, y: face.top, width: face.right - face.left, height: face.bottom - face.top };
+
+    // Overgrip seams: overlapping bands rising left to right.
+    const wrapPitch = 0.42 * S;
+    const wrapRise = 0.26 * S;
+    const wrapCount = Math.ceil(grip.h / wrapPitch) + 1;
+
     return (
-      <div ref={ref} className="mx-auto w-full max-w-xs bg-transparent">
+      <div ref={ref} className="mx-auto w-full max-w-[320px] bg-transparent">
         <svg
           ref={svgRef}
-          viewBox="0 0 300 500"
-          className="w-full select-none"
+          viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`}
+          className="block w-full select-none"
+          overflow="visible"
           role="img"
           aria-label="Paddle preview"
           onPointerDown={onPointerDown}
@@ -143,33 +187,80 @@ export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
           onPointerUp={onPointerEnd}
           onPointerCancel={onPointerEnd}
           style={{
+            maxHeight: fitHeight,
             touchAction: interactive ? "none" : undefined,
             cursor: interactive ? "grab" : undefined,
           }}
         >
           <defs>
-            <clipPath id="faceClip">
-              <path d={FACE_INNER} />
+            <clipPath id={id("blade")}>
+              <path d={geo.bladePath} />
             </clipPath>
-            <linearGradient id="faceSheen" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.22" />
-              <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-            </linearGradient>
-            <radialGradient id="faceVignette" cx="0.5" cy="0.42" r="0.75">
-              <stop offset="0.55" stopColor="#000000" stopOpacity="0" />
-              <stop offset="1" stopColor="#000000" stopOpacity="0.14" />
-            </radialGradient>
-            <filter id="paddleShadow" x="-25%" y="-10%" width="150%" height="125%">
-              <feDropShadow
-                dx="0"
-                dy="12"
-                stdDeviation="14"
-                floodColor="#000000"
-                floodOpacity="0.35"
-              />
+            <clipPath id={id("grip")}>
+              <rect x={grip.x} y={grip.y} width={grip.w} height={grip.h + 1} />
+            </clipPath>
+
+            {/* Carbon 2x2 twill: diagonal stepped cells, light and dark. */}
+            <pattern id={id("twill")} width={6} height={6} patternUnits="userSpaceOnUse">
+              <rect width={6} height={6} fill="#000000" opacity={0.035} />
+              <rect x={0} y={0} width={3} height={1.5} fill="#FFFFFF" opacity={0.07} />
+              <rect x={1.5} y={1.5} width={3} height={1.5} fill="#FFFFFF" opacity={0.07} />
+              <rect x={3} y={3} width={3} height={1.5} fill="#FFFFFF" opacity={0.07} />
+              <rect x={4.5} y={4.5} width={1.5} height={1.5} fill="#FFFFFF" opacity={0.07} />
+              <rect x={0} y={4.5} width={1.5} height={1.5} fill="#FFFFFF" opacity={0.07} />
+            </pattern>
+            {/* Raw-carbon grit: fine monochrome noise. */}
+            <filter id={id("grit")} x="0" y="0" width="100%" height="100%">
+              <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves={2} seed={7} />
+              <feColorMatrix type="saturate" values="0" />
+              <feComponentTransfer>
+                <feFuncA type="linear" slope="0.09" />
+              </feComponentTransfer>
             </filter>
+
+            {/* Clear-coat key light from the upper left, falling off low right. */}
+            <linearGradient id={id("key")} x1="0.1" y1="0" x2="0.9" y2="1">
+              <stop offset="0" stopColor="#FFFFFF" stopOpacity={0.2} />
+              <stop offset="0.42" stopColor="#FFFFFF" stopOpacity={0} />
+              <stop offset="0.7" stopColor="#000000" stopOpacity={0} />
+              <stop offset="1" stopColor="#000000" stopOpacity={0.16} />
+            </linearGradient>
+            <filter id={id("soft")} x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation={9} />
+            </filter>
+            <filter id={id("ao")} x="-10%" y="-10%" width="120%" height="120%">
+              <feGaussianBlur stdDeviation={5} />
+            </filter>
+
+            {/* Rubber edge guard: lit on the upper-left rim. */}
+            <linearGradient id={id("guardLight")} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="#FFFFFF" stopOpacity={0.35} />
+              <stop offset="0.45" stopColor="#FFFFFF" stopOpacity={0.05} />
+              <stop offset="1" stopColor="#000000" stopOpacity={0.25} />
+            </linearGradient>
+
+            {/* Cylinder shading for collar, grip and butt cap. */}
+            <linearGradient id={id("cyl")} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopColor="#000000" stopOpacity={0.55} />
+              <stop offset="0.18" stopColor="#000000" stopOpacity={0.1} />
+              <stop offset="0.34" stopColor="#FFFFFF" stopOpacity={0.2} />
+              <stop offset="0.5" stopColor="#FFFFFF" stopOpacity={0.04} />
+              <stop offset="0.82" stopColor="#000000" stopOpacity={0.28} />
+              <stop offset="1" stopColor="#000000" stopOpacity={0.6} />
+            </linearGradient>
+            {/* Overgrip perforations. */}
+            <pattern id={id("perf")} width={4} height={4} patternUnits="userSpaceOnUse">
+              <circle cx={2} cy={2} r={0.55} fill="#000000" opacity={0.35} />
+            </pattern>
+
+            {/* Studio shadows: wide ambient + tight contact. */}
+            <filter id={id("shadow")} x="-40%" y="-15%" width="180%" height="135%">
+              <feDropShadow dx="6" dy="22" stdDeviation="18" floodColor="#0D0F0E" floodOpacity={0.26} />
+              <feDropShadow dx="1" dy="3" stdDeviation="2.5" floodColor="#0D0F0E" floodOpacity={0.3} />
+            </filter>
+
             {/* Flips the logo's solid-black artwork to white for dark face colors. */}
-            <filter id="invertMark" x="-20%" y="-20%" width="140%" height="140%">
+            <filter id={id("invertMark")} x="-20%" y="-20%" width="140%" height="140%">
               <feColorMatrix
                 type="matrix"
                 values="-1 0 0 0 1  0 -1 0 0 1  0 0 -1 0 1  0 0 0 1 0"
@@ -177,33 +268,57 @@ export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
             </filter>
           </defs>
 
-          <g filter="url(#paddleShadow)">
-            {/* Grip: handle, wrap texture, highlight, butt cap */}
-            <rect x={126} y={330} width={48} height={122} rx={13} fill={gripColor} />
-            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-              <path
-                key={i}
-                d={`M126 ${356 + i * 13} L174 ${349 + i * 13}`}
-                stroke="#000000"
-                strokeOpacity={0.22}
-                strokeWidth={4}
-              />
-            ))}
-            <rect x={131} y={338} width={5} height={106} rx={2.5} fill="#FFFFFF" opacity={0.12} />
-            <rect x={116} y={446} width={68} height={24} rx={11} fill={gripColor} />
-            <rect x={116} y={446} width={68} height={24} rx={11} fill="#000000" opacity={0.3} />
+          <g filter={url("shadow")}>
+            {/* ── Handle ─────────────────────────────────────────── */}
+            {/* Butt cap */}
+            <rect x={cap.x} y={cap.y} width={cap.w} height={cap.h} rx={cap.rx} fill={edgeColor} />
+            <rect x={cap.x} y={cap.y} width={cap.w} height={cap.h} rx={cap.rx} fill={url("cyl")} />
+            <rect x={cap.x} y={cap.y + cap.h * 0.72} width={cap.w} height={cap.h * 0.28} rx={cap.rx} fill="#000000" opacity={0.2} />
 
-            {/* Edge guard */}
-            <path d={BLADE_OUTER} fill={edgeColor} stroke="#000000" strokeOpacity={0.2} />
+            {/* Wrap (runs 1 unit under the cap so no seam shows) */}
+            <g clipPath={url("grip")}>
+              <rect x={grip.x} y={grip.y} width={grip.w} height={grip.h + 1} fill={gripColor} />
+              <rect x={grip.x} y={grip.y} width={grip.w} height={grip.h + 1} fill={url("perf")} />
+              {Array.from({ length: wrapCount }, (_, i) => {
+                const y = grip.y + tape.h + wrapRise + i * wrapPitch;
+                const x0 = grip.x;
+                const x1 = grip.x + grip.w;
+                return (
+                  <g key={i}>
+                    {/* shadow under the overlapping band edge */}
+                    <path d={`M${x0} ${y + 2.2} L${x1} ${y + 2.2 - wrapRise}`} stroke="#000000" strokeOpacity={0.28} strokeWidth={3} />
+                    {/* the band edge itself, catching light */}
+                    <path d={`M${x0} ${y} L${x1} ${y - wrapRise}`} stroke="#FFFFFF" strokeOpacity={0.14} strokeWidth={0.8} />
+                  </g>
+                );
+              })}
+              <rect x={grip.x} y={grip.y} width={grip.w} height={grip.h + 1} fill={url("cyl")} />
+            </g>
+
+            {/* Finishing tape at the top of the wrap */}
+            <rect x={tape.x} y={tape.y} width={tape.w} height={tape.h} fill="#0D0F0E" />
+            <rect x={tape.x} y={tape.y} width={tape.w} height={tape.h} fill={url("cyl")} />
+            <rect x={tape.x} y={tape.y + 1.2} width={tape.w} height={1} fill="#FFFFFF" opacity={0.12} />
+
+            {/* ── Blade ──────────────────────────────────────────── */}
+            {/* Side wall: the paddle's thickness, seen just off-axis. */}
+            <g transform={`translate(${geo.sideWall.dx} ${geo.sideWall.dy})`}>
+              <path d={geo.bladePath} fill={edgeColor} />
+              <path d={geo.bladePath} fill="#000000" opacity={0.45} />
+            </g>
+
+            {/* Throat collar: the edge guard's colour, shaded round */}
+            <path d={geo.neckPath} fill={edgeColor} />
+            <path d={geo.neckPath} fill={url("cyl")} />
 
             {/* Face */}
-            <path d={FACE_INNER} fill={faceColor} />
+            <path d={geo.bladePath} fill={faceColor} />
 
-            {/* Graphic layer, clipped to the face, user-transformable */}
-            {hasGraphic && (
-              <g clipPath="url(#faceClip)">
+            <g clipPath={url("blade")}>
+              {/* Print: graphic (user-transformable) */}
+              {hasGraphic && (
                 <g
-                  transform={`translate(${FACE_CX + t.x} ${FACE_CY + t.y}) rotate(${t.rotation}) scale(${t.scale})`}
+                  transform={`translate(${face.cx + t.x} ${face.cy + t.y}) rotate(${t.rotation}) scale(${t.scale * ART_SCALE})`}
                 >
                   {uploadedGraphicUrl ? (
                     <image
@@ -215,41 +330,71 @@ export const PaddlePreview = forwardRef<HTMLDivElement, PaddlePreviewProps>(
                       preserveAspectRatio="xMidYMid meet"
                     />
                   ) : (
-                    <LibraryGraphic id={graphicId} color={markColor} />
+                    <LibraryGraphic id={graphicId} color={artColor} />
                   )}
                 </g>
-              </g>
-            )}
+              )}
 
-            {/* Text layer, clipped to the face */}
-            {text && (
-              <g clipPath="url(#faceClip)">
+              {/* Print: name / text */}
+              {text && (
                 <text
-                  x={FACE_CX}
-                  y={264}
+                  x={face.cx}
+                  y={print.textY}
                   textAnchor="middle"
-                  fontSize={26}
-                  fontWeight={700}
+                  fontSize={print.textSize}
+                  fontWeight={600}
                   fill={textColor}
-                  style={{ fontFamily: "var(--font-headline), sans-serif", letterSpacing: 2 }}
+                  // Knock-out outline in the face color keeps the name legible
+                  // when it crosses a graphic of the same color.
+                  stroke={faceColor}
+                  strokeWidth={3.5}
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                  style={{ fontFamily: "var(--font-headline), sans-serif", letterSpacing: 1.5 }}
                 >
                   {text.slice(0, 16)}
                 </text>
-              </g>
-            )}
+              )}
 
-            {/* Fixed brand mark: on every paddle, no matter the design */}
-            <g clipPath="url(#faceClip)">
-              <BrandMark needsInvert={markColor === "#FFFFFF"} />
-            </g>
-
-            {/* Finish: edge vignette + top gloss drawn OVER the print */}
-            <g clipPath="url(#faceClip)">
-              <rect x={32} y={18} width={236} height={324} fill="url(#faceVignette)" />
-              <path
-                d="M32 18 L268 18 L268 110 C200 150 100 150 32 110 Z"
-                fill="url(#faceSheen)"
+              {/* Print: fixed ULTIU brand mark (public/logo.png), on every paddle */}
+              <image
+                href="/logo.png"
+                x={print.markCX - print.markW / 2}
+                y={print.markCY - print.markH / 2}
+                width={print.markW}
+                height={print.markH}
+                preserveAspectRatio="xMidYMid meet"
+                filter={markColor === "#FFFFFF" ? url("invertMark") : undefined}
               />
+
+              {/* Surface: carbon twill + grit, over the print */}
+              <rect {...faceBox} fill={url("twill")} />
+              <rect {...faceBox} filter={url("grit")} />
+
+              {/* Finish: key light falloff and a soft clear-coat sheen */}
+              <rect {...faceBox} fill={url("key")} />
+              <path
+                d={`M${face.left} ${face.top + 3.6 * S} L${face.left + 2.6 * S} ${face.top} L${face.left + 4.1 * S} ${face.top} L${face.left} ${face.top + 5.6 * S} Z`}
+                fill="#FFFFFF"
+                opacity={0.09}
+                filter={url("soft")}
+              />
+
+              {/* Edge occlusion where the face meets the guard */}
+              <path
+                d={geo.bladePath}
+                fill="none"
+                stroke="#000000"
+                strokeOpacity={0.22}
+                strokeWidth={16}
+                filter={url("ao")}
+              />
+
+              {/* Edge guard: dark seam, rubber guard, rim light (stroke is
+                  centred on the outline; the blade clip keeps the inner half) */}
+              <path d={geo.guardPath} fill="none" stroke="#000000" strokeOpacity={0.35} strokeWidth={geo.edgeGuardWidth * 2 + 2} />
+              <path d={geo.guardPath} fill="none" stroke={edgeColor} strokeWidth={geo.edgeGuardWidth * 2} />
+              <path d={geo.guardPath} fill="none" stroke={url("guardLight")} strokeWidth={geo.edgeGuardWidth * 2} />
             </g>
           </g>
         </svg>
