@@ -19,6 +19,10 @@
   --ember: #f97316;
   --silver: #c8cdd4;
   --graphite: #3a3a3a;
+  /* Customizer studio backdrop: seamless paper sweep, light falling to a floor */
+  --studio-key: #fbfcfb;
+  --studio-mid: #e6eae8;
+  --studio-edge: #cfd5d2;
 
   /* shadcn tokens, remapped to the ULTIU palette above */
   --background: var(--paper);
@@ -112,6 +116,15 @@
 
 .bg-court {
   background-image: linear-gradient(135deg, var(--court-start) 0%, var(--court-end) 100%);
+}
+
+/* Product-photo stage for the paddle render: a key light above centre,
+   falling off to a slightly darker floor and edges. */
+.bg-studio {
+  background-color: var(--studio-mid);
+  background-image:
+    radial-gradient(ellipse 70% 55% at 50% 38%, var(--studio-key) 0%, transparent 70%),
+    linear-gradient(180deg, var(--studio-mid) 0%, var(--studio-mid) 72%, var(--studio-edge) 100%);
 }
 
 @layer base {

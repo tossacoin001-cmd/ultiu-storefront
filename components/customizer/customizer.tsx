@@ -94,11 +94,12 @@ export function Customizer({
   return (
     <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_420px]">
       <div className="lg:sticky lg:top-24 lg:self-start">
-        <div className="rounded-2xl bg-court p-10">
+        <div className="rounded-2xl bg-studio px-8 py-10">
           <PaddlePreview
             ref={previewRef}
             selections={selections}
             onGraphicMove={moveGraphic}
+            fitHeight="max(420px, calc(100svh - 15rem))"
           />
         </div>
         {hasGraphic && (
