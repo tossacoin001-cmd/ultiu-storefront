@@ -12,13 +12,25 @@ import type { HttpTypes } from "@medusajs/types";
 export default function WishlistPage() {
   const { ids } = useWishlist();
   const [products, setProducts] = useState<HttpTypes.StoreProduct[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    listProducts().then(setProducts);
-  }, []);
+    let cancelled = false;
+    listProducts()
+      .then((list) => {
+        if (!cancelled) setProducts(list);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
 
   const saved = products?.filter((p) => ids.includes(p.id)) ?? [];
-  const loading = products === null;
+  const loading = products === null && !loadFailed;
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-16">
@@ -26,7 +38,25 @@ export default function WishlistPage() {
         Wishlist
       </h1>
 
-      {!loading && saved.length === 0 && (
+      {loadFailed && (
+        <div className="mt-16 text-center">
+          <p role="alert" className="text-graphite">
+            Your saved items couldn&apos;t load right now. They&apos;re still saved on this device.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+            className={buttonVariants({ size: "lg", className: "mt-8 bg-deep text-white hover:bg-deep/90" })}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {!loading && !loadFailed && saved.length === 0 && (
         <div className="mt-16 text-center">
           <p className="text-graphite">
             Nothing saved yet. Tap the heart on any product to add it here.
