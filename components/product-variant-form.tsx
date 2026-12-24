@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { addToCart } from "@/lib/data/cart";
+import { addToCart, type AddToCartState } from "@/lib/data/cart";
+
+const initialAddState: AddToCartState = { error: null, added: false };
 import { formatPrice } from "@/lib/format-price";
 import { Button } from "@/components/ui/button";
 import type { HttpTypes } from "@medusajs/types";
@@ -28,6 +30,7 @@ export function ProductVariantForm({
 }) {
   const options = product.options ?? [];
   const [selected, setSelected] = useState<Record<string, string>>({});
+  const [addState, addAction] = useActionState(addToCart, initialAddState);
 
   const variant = useMemo(() => {
     return product.variants?.find((v) =>
@@ -38,7 +41,7 @@ export function ProductVariantForm({
   const price = variant?.calculated_price;
 
   return (
-    <form action={addToCart} className="mt-8 space-y-6">
+    <form action={addAction} className="mt-8 space-y-6">
       <input type="hidden" name="variant_id" value={variant?.id ?? ""} />
       <input type="hidden" name="quantity" value={1} />
 
@@ -79,6 +82,17 @@ export function ProductVariantForm({
       )}
 
       <SubmitButton disabled={!variant} />
+
+      {addState.error && (
+        <p role="alert" className="text-sm text-red-600">
+          {addState.error}
+        </p>
+      )}
+      {addState.added && !addState.error && (
+        <p role="status" className="text-sm text-graphite">
+          Added to your cart.
+        </p>
+      )}
     </form>
   );
 }

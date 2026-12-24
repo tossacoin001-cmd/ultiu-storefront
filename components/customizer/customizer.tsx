@@ -12,6 +12,7 @@ import {
   defaultGraphicTransform,
   deriveTier,
   tierLabels,
+  validateUpload,
   type PaddleSelections,
   type GraphicTransform,
 } from "@/lib/customizer-config";
@@ -27,6 +28,8 @@ export function Customizer({
 }) {
   const [selections, setSelections] = useState<PaddleSelections>(defaultSelections);
   const [status, setStatus] = useState<"idle" | "adding" | "added">("idle");
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
 
   const tier = deriveTier(selections);
@@ -60,35 +63,51 @@ export function Customizer({
   }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
+    // Reset so choosing the same file again still fires onChange.
+    input.value = "";
     if (!file) return;
-    if (!(paddleCustomizer.upload.types as readonly string[]).includes(file.type)) return;
-    if (file.size > paddleCustomizer.upload.maxSizeMB * 1024 * 1024) return;
 
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-    update("uploadedGraphicUrl", dataUrl);
-    update("graphicTransform", { ...defaultGraphicTransform });
+    const problem = validateUpload(file);
+    if (problem) {
+      setUploadError(problem);
+      return;
+    }
+    setUploadError(null);
+
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      update("uploadedGraphicUrl", dataUrl);
+      update("graphicTransform", { ...defaultGraphicTransform });
+    } catch {
+      setUploadError("Couldn't read that file. Please try another.");
+    }
   }
 
   async function handleAddToCart() {
     if (!previewRef.current) return;
     setStatus("adding");
+    setAddError(null);
 
-    const proofDataUrl = await toPng(previewRef.current, { pixelRatio: 2 });
-
-    await addCustomPaddleToCart({
-      variantId: variant.id,
-      tier,
-      selections,
-      proofDataUrl,
-    });
-
-    setStatus("added");
+    try {
+      const proofDataUrl = await toPng(previewRef.current, { pixelRatio: 2 });
+      await addCustomPaddleToCart({
+        variantId: variant.id,
+        tier,
+        selections,
+        proofDataUrl,
+      });
+      setStatus("added");
+    } catch {
+      setStatus("idle");
+      setAddError("Couldn't add your paddle to the cart. Your design is still here, so please try again.");
+    }
   }
 
   return (
@@ -172,6 +191,11 @@ export function Customizer({
                 className="mt-1 block w-full text-xs text-graphite file:mr-3 file:rounded file:border-0 file:bg-ink/5 file:px-3 file:py-1.5 file:text-xs"
               />
             </label>
+          )}
+          {uploadError && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {uploadError}
+            </p>
           )}
         </fieldset>
 
@@ -259,6 +283,11 @@ export function Customizer({
         >
           {status === "adding" ? "Adding..." : status === "added" ? "Added to cart" : "Add to cart"}
         </Button>
+        {addError && (
+          <p role="alert" className="-mt-4 text-sm text-red-600">
+            {addError}
+          </p>
+        )}
       </div>
     </div>
   );

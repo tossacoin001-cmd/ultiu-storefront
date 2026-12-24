@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isNextNavigation } from "@/lib/next-errors";
 import { loadStripe } from "@stripe/stripe-js";
 import {
   Elements,
@@ -54,9 +55,20 @@ function PaymentStep() {
       return;
     }
 
-    const result = await placeOrder();
-    if (result?.error) {
-      setError(result.error);
+    try {
+      // On success the server redirects to the order page.
+      const result = await placeOrder();
+      if (result?.error) {
+        setError(result.error);
+        setSubmitting(false);
+      }
+    } catch (err) {
+      // A successful order redirects by rejecting with Next's redirect
+      // error while the order page is already opening: not a failure.
+      if (isNextNavigation(err)) return;
+      setError(
+        "We lost the connection while confirming your order. Please don't pay again: check your email for a confirmation, or contact us."
+      );
       setSubmitting(false);
     }
   }
@@ -64,7 +76,11 @@ function PaymentStep() {
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <PaymentElement />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
       <Button
         type="submit"
         size="lg"

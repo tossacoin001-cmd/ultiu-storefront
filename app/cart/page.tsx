@@ -30,9 +30,9 @@ export default async function CartPage() {
 
       <ul className="mt-8 divide-y divide-silver">
         {cart.items?.map((item) => (
-          <li key={item.id} className="flex items-center gap-4 py-6">
+          <li key={item.id} className="flex flex-wrap items-center gap-4 py-6 sm:flex-nowrap">
             <div className="h-20 w-20 shrink-0 bg-ink/5" />
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-ink">{item.product_title}</p>
               <p className="text-sm text-graphite">{item.variant_title}</p>
               <p className="mt-1 text-sm text-ink">
@@ -40,26 +40,29 @@ export default async function CartPage() {
               </p>
             </div>
 
-            <form action={updateLineItem} className="flex items-center gap-2">
-              <input type="hidden" name="line_id" value={item.id} />
-              <input
-                type="number"
-                name="quantity"
-                min={0}
-                defaultValue={item.quantity}
-                className="w-16 rounded border border-silver px-2 py-1 text-sm"
-              />
-              <Button type="submit" variant="outline" size="sm">
-                Update
-              </Button>
-            </form>
-
-            <form action={removeLineItem}>
-              <input type="hidden" name="line_id" value={item.id} />
-              <Button type="submit" variant="ghost" size="sm">
-                Remove
-              </Button>
-            </form>
+            {/* On phones the controls take their own row, so they stay on screen. */}
+            <div className="flex w-full items-center justify-end gap-4 sm:w-auto">
+              <form action={updateLineItem} className="flex items-center gap-2">
+                <input type="hidden" name="line_id" value={item.id} />
+                <input
+                  type="number"
+                  name="quantity"
+                  min={0}
+                  defaultValue={item.quantity}
+                  className="w-16 rounded border border-silver px-2 py-1 text-sm"
+                />
+                <Button type="submit" variant="outline" size="sm">
+                  Update
+                </Button>
+              </form>
+  
+              <form action={removeLineItem}>
+                <input type="hidden" name="line_id" value={item.id} />
+                <Button type="submit" variant="ghost" size="sm">
+                  Remove
+                </Button>
+              </form>
+            </div>
           </li>
         ))}
       </ul>

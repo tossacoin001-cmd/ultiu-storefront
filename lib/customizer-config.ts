@@ -75,6 +75,21 @@ export const paddleCustomizer = {
 } as const;
 
 /**
+ * Checks a customer upload before it is used. Returns a message to show,
+ * or null when the file is fine.
+ */
+export function validateUpload(file: { type: string; size: number }): string | null {
+  const { types, maxSizeMB } = paddleCustomizer.upload;
+  if (!(types as readonly string[]).includes(file.type)) {
+    return "That file type isn't supported. Upload a PNG, JPG or SVG.";
+  }
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    return `That file is too large. The limit is ${maxSizeMB} MB.`;
+  }
+  return null;
+}
+
+/**
  * Placement of the graphic on the paddle face. x/y are offsets from the
  * face center in preview viewBox units; scale is a multiplier; rotation is
  * degrees. Combined with the face clip this doubles as cropping: whatever
